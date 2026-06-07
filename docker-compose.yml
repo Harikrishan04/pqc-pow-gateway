@@ -1,0 +1,55 @@
+services:
+  # The PQC-Aware PoW Gateway
+  gateway:
+    build: .
+    container_name: pqc_gateway
+    ports:
+      - "${GATEWAY_HOST_PORT:-8443}:8443"
+      - "${UI_HOST_PORT:-8001}:8001"
+    environment:
+      - PQC_BACKEND_HOST=backend
+      - PQC_BACKEND_PORT=9443
+      - PQC_REDIS_URL=redis://redis:6379/0
+    command: python3 gateway.py
+    depends_on:
+      - backend
+      - redis
+
+  # The backend OpenSSL PQC Server
+  backend:
+    build: .
+    container_name: pqc_backend
+    ports:
+      - "${BACKEND_HOST_PORT:-9443}:9443"
+    command: >
+      openssl s_server 
+      -cert server.crt -key server.key 
+      -accept 9443 -www 
+      -provider oqsprovider -provider default 
+      -groups mlkem768:x25519
+
+  # Attacker simulation (runs once then exits)
+  attacker:
+    build: .
+    container_name: pqc_attacker
+    depends_on:
+      - gateway
+    command: python3 attacker.py 50
+    profiles:
+      - simulation
+
+  # Legitimate client test
+  client:
+    build: .
+    container_name: pqc_client
+    depends_on:
+      - gateway
+    command: python3 client.py
+    profiles:
+      - simulation
+
+  redis:
+    image: redis:7.2-alpine
+    container_name: pqc_redis
+    ports:
+      - "${REDIS_HOST_PORT:-6379}:6379"

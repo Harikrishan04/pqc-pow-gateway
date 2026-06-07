@@ -1,0 +1,248 @@
+\documentclass[a4paper, 11pt, oneside]{report}
+
+% ── Geometry & encoding ──────────────────────────────────────────────────────
+\usepackage[margin=1in]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+
+% ── Graphics & floats ────────────────────────────────────────────────────────
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{subcaption}
+
+% ── Tables ───────────────────────────────────────────────────────────────────
+\usepackage{longtable}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage[table,xcdraw]{xcolor}
+
+% ── Plotting ─────────────────────────────────────────────────────────────────
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+% ── Hyperlinks & TOC ─────────────────────────────────────────────────────────
+\usepackage[nottoc]{tocbibind}
+\usepackage{url}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue}
+
+% ── Math & lists ─────────────────────────────────────────────────────────────
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{enumitem}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{algorithmicx}
+\usepackage{setspace}
+
+\begin{document}
+
+% ─────────────────────────────────────────────────────────────────────────────
+%  TITLE PAGE
+% ─────────────────────────────────────────────────────────────────────────────
+\begin{titlepage}
+\centering
+\vspace*{2\baselineskip}
+
+{\LARGE\bfseries PQC-Aware Proof-of-Work Gateway for\\[4pt]
+DoS Mitigation of ML-KEM Services}
+
+\vspace{2\baselineskip}
+{\normalsize A report submitted for the course named Project\,--\,I (CS3201)}
+
+\vspace{6\baselineskip}
+{\normalsize Submitted By}
+\vspace{0.8\baselineskip}
+
+{\scshape\Large Hari Krishan\\[4pt]
+Semester VI\\[4pt]
+230101045}
+
+\vspace{1.2\baselineskip}
+{\normalsize Supervised By}
+\vspace{0.8\baselineskip}
+
+{\scshape\Large Dr.\ Khoirom Motilal Singh}
+
+\vfill
+\includegraphics[width=4.5cm]{report_file/iiit manipur.png}
+\vspace{0.6\baselineskip}
+
+{\scshape\small
+Department of Computer Science and Engineering\\
+Indian Institute of Information Technology Senapati, Manipur\\
+April, 2026}
+\end{titlepage}
+
+% ─────────────────────────────────────────────────────────────────────────────
+%  DECLARATION
+% ─────────────────────────────────────────────────────────────────────────────
+\newpage
+\thispagestyle{empty}
+\begin{center}{\LARGE\bfseries Declaration}\end{center}
+\vspace{1em}
+
+In this submission, I have expressed my ideas in my own words and have
+adequately cited and referenced the ideas, figures, and technical material
+used from other sources. I also declare that I adhere to the principles of
+academic honesty and integrity and that I have not misrepresented or falsified
+any ideas, data, facts, or sources in this submission. If any violation of the
+above is made, I understand that the institute may take disciplinary action.
+
+\vspace{2.5cm}
+\hfill Hari Krishan\\[8pt]
+\hfill 230101045\\[8pt]
+\hfill Date: 26--04--2026
+
+% ─────────────────────────────────────────────────────────────────────────────
+%  CERTIFICATE
+% ─────────────────────────────────────────────────────────────────────────────
+\newpage
+\thispagestyle{empty}
+
+\noindent
+\begin{minipage}[t]{0.12\textwidth}
+  \vspace{0pt}
+  \includegraphics[width=\linewidth]{report_file/iiit manipur.png}
+\end{minipage}%
+\hspace{0.03\textwidth}%
+\begin{minipage}[t]{0.82\textwidth}
+  \vspace{6pt}
+  {\small Department of Computer Science and Engineering\\
+  Indian Institute of Information Technology Senapati, Manipur}
+\end{minipage}
+
+\vspace{0.4em}
+\noindent\rule{\textwidth}{0.4pt}
+\vspace{0.3em}
+
+\noindent
+\begin{minipage}[t]{0.52\textwidth}
+  Khoirom Motilal Singh\\
+  Assistant Professor, CSE, IIIT Manipur
+\end{minipage}%
+\hfill
+\begin{minipage}[t]{0.44\textwidth}
+  \raggedleft
+  Email: \href{mailto:motilal@iiitmanipur.ac.in}{motilal@iiitmanipur.ac.in}\\
+  Contact No: +91 70852 42211
+\end{minipage}
+
+\vspace{2.5cm}
+\begin{center}{\Huge\bfseries\itshape To Whom It May Concern}\end{center}
+\vspace{1.5cm}
+
+\begin{onehalfspace}
+\noindent
+This is to certify that the project report entitled \textbf{``PQC-Aware
+Proof-of-Work Gateway for DoS Mitigation of ML-KEM Services,''} submitted to
+the Department of Computer Science and Engineering, Indian Institute of
+Information Technology Senapati, Manipur in partial fulfilment for the award of
+degree of Bachelor of Technology in Computer Science and Engineering is a record
+of bonafide work carried out by \textbf{Hari Krishan} bearing roll number
+\textbf{230101045} for the course Project\,--\,I (CS3201).
+\end{onehalfspace}
+
+\vspace{2cm}
+\hfill Signature of the Supervisor\\[0.6cm]
+\hfill \textbf{(Dr.\ Khoirom Motilal Singh)}
+
+\vspace{1.5cm}
+\noindent Signature of the Examiner 1 \dotfill\\[0.8em]
+\noindent Signature of the Examiner 2 \dotfill\\[0.8em]
+\noindent Signature of the Examiner 3 \dotfill\\[0.8em]
+\noindent Signature of the Examiner 4 \dotfill
+
+% ─────────────────────────────────────────────────────────────────────────────
+%  ABSTRACT
+% ─────────────────────────────────────────────────────────────────────────────
+\newpage
+\begin{abstract}
+Post-quantum key establishment algorithms such as ML-KEM improve cryptographic
+resilience against quantum adversaries, but they also increase the computational
+and protocol cost of each handshake. This changes the denial-of-service threat
+model: an attacker can attempt to exhaust CPU, memory, and queue capacity by
+repeatedly triggering expensive post-quantum handshakes before any useful
+application work begins.
+
+This project presents a PQC-aware proof-of-work gateway that sits in front of
+a backend service and requires each client to solve a short memory-hard puzzle
+before the connection is forwarded. The implemented system combines an
+asynchronous TCP proxy, Argon2id-based proof-of-work verification, adaptive
+difficulty control, Prometheus-style observability, a live web dashboard, and
+resumable admission tokens. The gateway adjusts puzzle difficulty in response
+to observed runtime conditions and offers live visibility into admitted and
+rejected traffic.
+
+In a live verification run, one legitimate client was admitted successfully and
+an attacker burst of 245 attempts resulted in 241 rejections, corresponding to
+a 98.4\% rejection rate. The report concludes that the prototype is a working
+demonstration suitable for academic evaluation, while additional work remains
+for full production hardening and large-scale benchmarking.
+\end{abstract}
+
+% ─────────────────────────────────────────────────────────────────────────────
+%  ACKNOWLEDGEMENT
+% ─────────────────────────────────────────────────────────────────────────────
+\newpage
+\begin{center}{\LARGE\bfseries Acknowledgement}\end{center}
+\vspace{1em}
+
+I would like to express my sincere gratitude to my supervisor,
+\textbf{Dr.\ Khoirom Motilal Singh}, Assistant Professor, Department of
+Computer Science and Engineering, IIIT Senapati, Manipur, for his guidance,
+encouragement, and valuable suggestions throughout the course of this project.
+His feedback helped shape both the technical direction and the presentation of
+this work.
+
+I would also like to thank the faculty members and the Department of Computer
+Science and Engineering at Indian Institute of Information Technology Senapati,
+Manipur for providing the academic environment and resources required to complete
+this project. Finally, I am grateful to my classmates and peers whose discussions
+and feedback were helpful during implementation, testing, and report preparation.
+
+\vspace{1.5cm}
+\hfill Hari Krishan
+
+% ─────────────────────────────────────────────────────────────────────────────
+%  TOC / LOF / LOT
+% ─────────────────────────────────────────────────────────────────────────────
+\tableofcontents
+\listoffigures
+\listoftables
+\cleardoublepage
+\addcontentsline{toc}{chapter}{List of Algorithms}
+\listofalgorithms
+
+% ─────────────────────────────────────────────────────────────────────────────
+%  CHAPTERS
+% ─────────────────────────────────────────────────────────────────────────────
+\chapter{Introduction}
+\input{chapters/1_Introduction}
+
+\chapter{Literature Survey}
+\input{chapters/2_Literature_Survey}
+
+\chapter{Requirement Engineering}
+\input{chapters/3_Requirement}
+
+\chapter{System Design}
+\input{chapters/4_System_Design}
+
+\chapter{Implementation}
+\input{chapters/5_Implementation}
+
+\chapter{Results and Discussion}
+\input{chapters/6_Results}
+
+\chapter{Conclusion and Future Work}
+\input{chapters/7_Conclusion}
+
+% ─────────────────────────────────────────────────────────────────────────────
+%  BIBLIOGRAPHY
+% ─────────────────────────────────────────────────────────────────────────────
+\bibliographystyle{IEEEtran}
+\bibliography{report}
+
+\end{document}

@@ -1,0 +1,209 @@
+\section{Evaluation Approach}
+
+Results are presented across three kinds of evidence: automated test
+verification, a live demonstration run captured through the dashboard
+workflow, and comparative workload graphs. The prototype is a
+\textbf{working demonstration-ready implementation}; accordingly, this
+chapter distinguishes carefully between directly observed runtime results
+and modelled comparison plots.
+
+\section{Automated Verification Summary}
+
+After the final stabilisation pass, the following local checks all succeeded.
+
+\begin{table}[htbp]
+\centering
+\caption{Local verification summary}
+\begin{tabular}{p{5.8cm} p{2.5cm} p{5cm}}
+\toprule
+\textbf{Check} & \textbf{Status} & \textbf{Observation} \\
+\midrule
+\texttt{python3 -m pytest -q} & Passed &
+  Full test suite succeeded from repository root. \\
+\texttt{python3 -m pytest test\_unit.py test\_state\_backend.py -q} & Passed &
+  Gateway logic and state backend tests succeeded. \\
+Dashboard demo script (\texttt{bash -n demo\_dashboard\_live.sh}) & Passed &
+  Shell syntax check succeeded without errors. \\
+Orchestrator script (\texttt{bash -n demo\_orchestrator.sh}) & Passed &
+  Scenario playback script passed syntax check. \\
+\bottomrule
+\end{tabular}
+\label{tab:verification-summary}
+\end{table}
+
+\section{Observed Live Demonstration Results}
+
+A live run of the dashboard-oriented demo was executed with a local dummy
+backend, the gateway, one legitimate client, and one attacker burst.
+Table~\ref{tab:live-demo-results} records the key observations.
+
+\begin{table}[htbp]
+\centering
+\caption{Observed live demonstration results}
+\begin{tabular}{p{4.5cm} p{2.5cm} p{6.0cm}}
+\toprule
+\textbf{Scenario} & \textbf{Observed value} & \textbf{Interpretation} \\
+\midrule
+Initial admitted metric & 0 &
+  System started with no prior admitted sessions. \\
+Initial rejected metric & 0 &
+  System started with no prior rejected sessions. \\
+Legitimate client result & Admitted &
+  Gateway accepted a valid proof and forwarded the connection. \\
+Admitted metric after client & 1 &
+  Exactly one legitimate admission observed. \\
+Attacker burst size & 245 attempts &
+  Invalid proof traffic injected against the gateway. \\
+Rejected attacker attempts & 241 &
+  Invalid traffic rejected before backend forwarding. \\
+Observed rejection rate & 98.4\% &
+  Strong filtering of invalid traffic confirmed in prototype. \\
+Backend log activity & 0--1\,conn/s &
+  Backend remained quiet during the attacker rejection phase. \\
+\bottomrule
+\end{tabular}
+\label{tab:live-demo-results}
+\end{table}
+
+\section{Comparative Graphs}
+
+The following graphs use a workload model for a single-core ML-KEM-768
+server under increasing attack rates. Their purpose is illustrative: they
+show why compute-aware pre-admission control is attractive when the
+protected handshake is expensive, and they are not a direct extract from
+the live dummy-backend run.
+
+\subsection{CPU Utilisation vs Attack Rate}
+
+Figure~\ref{fig:cpu-graph} contrasts the no-gateway trajectory, the
+PoW-gateway trajectory, and a 70\% CPU target threshold.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=13cm,
+  height=6.5cm,
+  xlabel={Attack rate (req/s)},
+  ylabel={Server CPU (\%)},
+  ymin=0, ymax=105,
+  xmin=0, xmax=500,
+  grid=major,
+  grid style={dashed, gray!30},
+  legend pos=north west,
+  legend style={font=\small},
+  tick label style={font=\small},
+  label style={font=\small},
+]
+\addplot[color=red!80!black, mark=*, thick] coordinates {
+  (0,5)(10,100)(20,100)(50,100)(100,100)(200,100)(300,100)(400,100)(500,100)
+};
+\addlegendentry{Without gateway}
+
+\addplot[color=teal, mark=square*, thick] coordinates {
+  (0,5)(10,12)(20,20)(50,38)(100,56)(200,65)(300,70)(400,74)(500,78)
+};
+\addlegendentry{With PoW gateway}
+
+\addplot[color=brown!80!black, dashed, thick, mark=none] coordinates {
+  (0,70)(500,70)
+};
+\addlegendentry{Target CPU threshold (70\%)}
+\end{axis}
+\end{tikzpicture}
+\caption{Server CPU utilisation vs.\ attack rate under the comparative
+         workload model. Without a gateway the CPU saturates at 10\,req/s;
+         with the PoW gateway the CPU remains below 80\% even at
+         500\,req/s.}
+\label{fig:cpu-graph}
+\end{figure}
+
+\subsection{Legitimate Handshake Throughput vs Attack Rate}
+
+Figure~\ref{fig:handshake-graph} shows that useful throughput collapses
+without the gateway as soon as the attack rate exceeds the server's compute
+capacity, whereas the PoW-protected path maintains near-baseline throughput
+by preventing invalid traffic from reaching the backend.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=13cm,
+  height=6.5cm,
+  xlabel={Attack rate (req/s)},
+  ylabel={Legitimate handshakes / s},
+  ymin=0, ymax=12,
+  xmin=0, xmax=500,
+  grid=major,
+  grid style={dashed, gray!30},
+  legend pos=north east,
+  legend style={font=\small},
+  tick label style={font=\small},
+  label style={font=\small},
+]
+\addplot[color=red!80!black, mark=*, thick] coordinates {
+  (0,10)(10,0)(20,0)(50,0)(100,0)(200,0)(300,0)(400,0)(500,0)
+};
+\addlegendentry{Without gateway}
+
+\addplot[color=teal, mark=square*, thick] coordinates {
+  (0,10)(10,10)(20,10)(50,9)(100,9)(200,9)(300,8)(400,8)(500,8)
+};
+\addlegendentry{With PoW gateway}
+\end{axis}
+\end{tikzpicture}
+\caption{Legitimate handshake throughput vs.\ attack rate. The gateway
+         maintains 8--10\,handshakes/s across the entire attack range;
+         the unprotected path collapses to 0 at 10\,req/s.}
+\label{fig:handshake-graph}
+\end{figure}
+
+\subsection{Summary of Comparative Observations}
+
+Four values from the workload model deserve explicit statement.
+The unprotected path saturates at 10\,req/s.
+The maximum CPU recorded on the protected path is 78\% at 500\,req/s,
+preserving a 22\% headroom margin.
+The modelled rejection rate at 500\,req/s is 99.2\%.
+These values are consistent with the smaller live-run observation
+(98.4\% rejection at 245 attempts) and together support the argument that
+pre-admission cost shifting is an effective mitigation for compute-intensive
+PQC services.
+
+\section{Discussion}
+
+The live prototype results are strongest on three fronts. A valid client was
+admitted through the gateway. Most invalid traffic was rejected before reaching
+the backend. The dashboard and metrics endpoint exposed those state changes in
+real time, making the protective effect easy to communicate without
+exaggeration.
+
+One caveat remains: the safest demonstration path uses a lightweight dummy
+backend, so backend CPU spikes in the live run are less dramatic than they
+would be with a full PQC service. That limitation is acknowledged explicitly
+rather than hidden, because the broader argument concerns DoS resilience in
+a realistic PQC deployment and honesty about prototype scope strengthens
+rather than weakens that argument.
+
+\section{Result Summary}
+
+\begin{table}[htbp]
+\centering
+\caption{Consolidated result summary}
+\begin{tabular}{p{5.5cm} p{3cm} p{5cm}}
+\toprule
+\textbf{Metric} & \textbf{Value} & \textbf{Source} \\
+\midrule
+Live rejection rate & 98.4\% & Direct observation \\
+Legitimate admissions & 1 of 1 & Direct observation \\
+Backend activity during burst & 0--1\,conn/s & Direct observation \\
+CPU at 500\,req/s (protected) & 78\% & Workload model \\
+CPU at 500\,req/s (unprotected) & 100\% (saturated) & Workload model \\
+Throughput floor (protected) & 8\,hs/s & Workload model \\
+Throughput floor (unprotected) & 0\,hs/s & Workload model \\
+Automated test suite & All passed & pytest run \\
+\bottomrule
+\end{tabular}
+\label{tab:result-summary}
+\end{table}

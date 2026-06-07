@@ -1,0 +1,18 @@
+__pycache__/
+*.py[cod]
+
+*.log
+*.prof
+
+live_benchmark_*.csv
+live_benchmark_cpu_graphs.png
+baseline.csv
+
+server.crt
+server.key
+
+# Exclude compiled C libraries (build these via Docker)
+liboqs/
+oqs-provider/
+install/
+venv/

@@ -1,0 +1,261 @@
+%% ============================================================
+%% CHAPTER 4 — SYSTEM DESIGN
+%% Sections: 4.1 Architecture, 4.2 Component view,
+%%            4.3 Request lifecycle + Algorithm 1 (challenge),
+%%            4.4 Sequence view (UNCHANGED),
+%%            4.5 Control loop + Algorithm 2 (PID),
+%%            4.6 Core design choices, 4.7 Module decomposition
+%% NOTE: sequence diagram figure is untouched.
+%% ============================================================
+
+\section{System Architecture}
+
+The gateway sits between untrusted clients and the protected backend.
+Clients never reach the backend directly; they first encounter the gateway,
+which issues a challenge, verifies the returned proof or resume token,
+updates runtime state, and forwards traffic only after the admission step
+succeeds.
+Figure~\ref{fig:system-architecture} shows the four deployment zones and
+the data flows between them.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{assets/fig_architecture.png}
+  \caption{System architecture of the PQC-aware proof-of-work gateway.
+           Arrows show the direction of data flow; zones group
+           components by trust boundary.}
+  \label{fig:system-architecture}
+\end{figure}
+
+The \textbf{Untrusted Edge} contains all inbound clients, both legitimate
+and adversarial. The \textbf{PoW Gateway Layer} contains three cooperating
+components: the Challenge Issuer, the Admission Proxy, and the Adaptive
+Controller. The \textbf{Protected Service} is the ML-KEM backend, which
+receives only admitted traffic. The \textbf{Observability} tier exposes
+live state to operators and feeds back signals to the controller \cite{fips203,liboqs,oqsprovider,prometheus}.
+
+\section{Component-Level Design}
+
+Figure~\ref{fig:component-view} shows the software decomposition of the
+gateway into focused modules. The boundaries reflect how the code evolved
+during testing: once the backend-connect-before-admission fix and the
+worker-safe proof verification change were in place, the separation between
+puzzle handling, admission logic, and state tracking became much easier to
+justify and maintain.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{assets/fig_components.png}
+  \caption{Component view of the current implementation showing module
+           responsibilities and dependency arrows.}
+  \label{fig:component-view}
+\end{figure}
+
+\section{Protected Request Lifecycle}
+
+Figure~\ref{fig:flowchart} presents the gateway protocol as a flowchart.
+The essential property is that cost is imposed before the expensive backend
+path becomes reachable. One detail matters greatly: admission is acknowledged
+only \emph{after} backend reachability has been confirmed, which corrects an
+earlier ordering flaw that could allow false-positive admissions under PQC
+DoS pressure.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.88\linewidth]{assets/fig_flowchart.png}
+  \caption{Flowchart of the protected request lifecycle.
+           The REJECT and FAIL paths both terminate without backend
+           forwarding.}
+  \label{fig:flowchart}
+\end{figure}
+
+Algorithm~\ref{alg:challenge} formalises the challenge-generation and
+proof-verification steps that correspond to the top half of the flowchart.
+
+\begin{equation}
+\label{eq:bucket}
+b=\left\lfloor \frac{t}{15}\right\rfloor
+\end{equation}
+\begin{equation}
+\label{eq:signed-challenge}
+\tau=\mathrm{HMAC}_{k}(ip\parallel port\parallel b\parallel n)
+\end{equation}
+\begin{equation}
+\label{eq:pow-check}
+\mathrm{admit}\iff \mathrm{int}\!\left(\mathrm{Argon2id}(\tau\parallel x)\right)<2^{256-d_{\mathrm{eff}}}
+\end{equation}
+Equation~\ref{eq:bucket} binds challenge validity to a time bucket. Equation~\ref{eq:signed-challenge}
+binds challenge state to the client and server secret. Equation~\ref{eq:pow-check}
+defines the exact admission test used before backend forwarding.
+
+\begin{algorithm}[htbp]
+\caption{Argon2id challenge generation and verification}
+\label{alg:challenge}
+\begin{algorithmic}[1]
+\Require client $ip$, $port$; server secret key $k$; timestamp $t$;
+         global difficulty $d$; reputation score $s(ip)$
+\Ensure  challenge $(\tau, d_{\mathrm{eff}}, \mathrm{TTL})$ or
+         admission decision $\in \{\mathrm{ADMIT},\mathrm{REJECT}\}$
+
+\Statex \textit{--- Challenge generation ---}
+\State $\mathit{bucket} \gets \lfloor t / 15 \rfloor$
+  \Comment{15-second time bucket prevents clock-skew replay}
+\State $n \gets \mathrm{random\_bytes}(32)$
+\State $\tau \gets \mathrm{HMAC}_{k}\!\left(ip \;\|\; port \;\|\;
+       \mathit{bucket} \;\|\; n\right)$
+\State $d_{\mathrm{eff}} \gets \mathrm{clamp}(d - s(ip),\;
+       d_{\min},\; d_{\max})$
+  \Comment{reputation adjusts difficulty}
+\State $\mathrm{TTL} \gets t + 30$
+\State \textbf{send} $(\tau,\; n,\; d_{\mathrm{eff}},\; \mathrm{TTL})$
+       to client
+
+\Statex \textit{--- Proof verification (called when client returns $x$) ---}
+\If{$t_{\mathrm{now}} > \mathrm{TTL}$}
+  \State \Return $\mathrm{REJECT}$ \Comment{expired}
+\EndIf
+\State $h \gets \mathrm{Argon2id}\!\left(\tau \;\|\; x,\;
+       M\!=\!65536,\; t\!=\!1\right)$
+  \Comment{$M$ in KiB; one eval = 64\,MB RAM}
+\State $T_d \gets 2^{256 - d_{\mathrm{eff}}}$
+\If{$\mathrm{int}(h) < T_d$}
+  \State $s(ip) \gets s(ip) + 1$
+  \State \Return $\mathrm{ADMIT}$
+\Else
+  \State $s(ip) \gets s(ip) - 2$
+  \State \Return $\mathrm{REJECT}$
+\EndIf
+\end{algorithmic}
+\end{algorithm}
+
+\section{Sequence View}
+
+Figure~\ref{fig:sequence} shows the same admission logic as an interaction
+sequence among actors. This view is useful for identifying where the proof
+check ends and where forwarding begins, which is the boundary most relevant
+to the DoS protection argument.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{assets/fig_sequence.png}
+  \caption{Sequence view of client admission through the gateway.
+           Backend connection is opened only after proof validity is
+           confirmed.}
+  \label{fig:sequence}
+\end{figure}
+
+\section{Control and State Feedback}
+
+Figure~\ref{fig:control-loop} focuses on the adaptive control loop.
+The gateway samples CPU usage, watches admission outcomes, and updates the
+difficulty target that shapes future challenge cost. This closed-loop
+feedback is what distinguishes the design from a static filter.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\linewidth]{assets/fig_control_loop.png}
+  \caption{Control and shared-state dataflow for adaptive difficulty.
+           Arrows show the direction of signal propagation between
+           components.}
+  \label{fig:control-loop}
+\end{figure}
+
+Algorithm~\ref{alg:pid} formalises the discrete PID update that the
+controller executes every $\Delta t = 0.5\,\text{s}$.
+
+\begin{equation}
+\label{eq:pid-error}
+e(t)=\mu(t)-\mu^{*}
+\end{equation}
+\begin{equation}
+\label{eq:pid-core}
+\Delta d=K_p e+K_i\int e\,dt+K_d\frac{de}{dt}
+\end{equation}
+\begin{equation}
+\label{eq:pid-clamp}
+d_{next}=\mathrm{clamp}(d+\Delta d,d_{\min},d_{\max})
+\end{equation}
+Equation~\ref{eq:pid-error} measures overload relative to the target CPU level.
+Equation~\ref{eq:pid-core} computes controller correction, and Equation~\ref{eq:pid-clamp}
+keeps difficulty within safe bounds for stable operation.
+
+\begin{algorithm}[htbp]
+\caption{Discrete PID difficulty controller}
+\label{alg:pid}
+\begin{algorithmic}[1]
+\Require CPU utilisation $\mu(t)$; setpoint $\mu^{*}\!=\!0.70$;
+         gains $K_p\!=\!0.08$, $K_i\!=\!0.01$, $K_d\!=\!0.04$;
+         sample interval $\Delta t\!=\!0.5$\,s;
+         difficulty bounds $[d_{\min},d_{\max}]$
+\Ensure  updated difficulty $d(t{+}\Delta t)$
+
+\State \textbf{read} $\mu(t)$ from CPU monitor
+\State $e \gets \mu(t) - \mu^{*}$
+  \Comment{signed error: positive $\Rightarrow$ overloaded}
+\State $I \gets \mathrm{clamp}(I + e \cdot \Delta t,\; {-50},\; {+50})$
+  \Comment{anti-windup integral}
+\State $D \gets (e - e_{\mathrm{prev}}) / \Delta t$
+\State $e_{\mathrm{prev}} \gets e$
+\State $\Delta d \gets K_p\,e + K_i\,I + K_d\,D$
+\State $d \gets \mathrm{clamp}(d + \Delta d,\; d_{\min},\; d_{\max})$
+\State \textbf{write} $d$ to shared difficulty store
+\State \textbf{emit} metrics $({\mu},\,{d},\,{e})$
+  \Comment{Prometheus and dashboard}
+\end{algorithmic}
+\end{algorithm}
+
+\section{Core Design Choices}
+
+\subsection{Memory-Hard Proof-of-Work}
+The gateway uses Argon2id~\cite{argon2} to ensure that solving the challenge
+is not trivially parallelisable. A plain hashcash-style puzzle is easier for
+attackers to amortise across large numbers of connections using GPUs, whereas
+Argon2id's memory requirement limits that advantage.
+\begin{equation}
+\label{eq:expected-work}
+\mathbb{E}[\text{tries}] \approx 2^{d_{\mathrm{eff}}}
+\end{equation}
+Equation~\ref{eq:expected-work} shows why small increases in difficulty can
+raise attacker cost rapidly.
+
+\subsection{Signed Challenge Binding}
+Each challenge is signed using a keyed hash and carries the client IP,
+the issued time bucket, the selected difficulty, and the current or previous
+signing key. This binding prevents cross-session replay: a valid solution
+works only at the right door and at approximately the right time.
+
+\subsection{Adaptive Difficulty Control}
+Difficulty is not fixed. A controller loop samples CPU usage and updates the
+difficulty target accordingly, so client cost rises when system pressure
+rises. The dashboard's CPU card is driven from the same runtime state that
+feeds the controller, which keeps the visible metric and the control signal
+consistent.
+\begin{equation}
+\label{eq:reputation-diff}
+d_{\mathrm{eff}}=\mathrm{clamp}(d_{\mathrm{global}}-s(ip),d_{\min},d_{\max})
+\end{equation}
+Equation~\ref{eq:reputation-diff} links behavioral reputation to per-client
+challenge cost so repeat invalid traffic faces higher admission work.
+
+\subsection{Observability-First Design}
+The project includes both a browser dashboard and a
+Prometheus-compatible metrics endpoint~\cite{prometheus}.
+Gateway behaviour is easier to validate when admissions, rejections,
+difficulty, and CPU state are visible in real time, and the live counters
+proved to be the most persuasive element during demonstration.
+
+\section{Module Decomposition}
+
+\texttt{gateway.py} acts as the application entry point and hosts the
+dashboard API.
+\texttt{gateway/proxy.py} handles the handshake path and backend forwarding.
+\texttt{gateway/puzzle.py} handles challenge creation and verification.
+\texttt{gateway/controller.py} manages adaptive difficulty and background
+tasks.
+\texttt{gateway/metrics.py} maintains counters, gauges, and shared runtime
+state.
+\texttt{gateway/state\_backend.py} manages IP reputation and resume tokens.
+\texttt{dashboard.html} provides the live visual layer.
+Keeping these modules separate made it easier to reason about the gateway
+under PQC-oriented DoS conditions because each failure mode was easier to
+isolate and fix without touching unrelated components.

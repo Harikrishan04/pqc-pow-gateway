@@ -1,0 +1,211 @@
+%% ============================================================
+%% CHAPTER 5 — IMPLEMENTATION
+%% Sections: 5.1 Tech stack, 5.2 Config, 5.3 Challenge gen
+%%            + Algorithm 3 (connection handler),
+%%            5.4 Connection handling,
+%%            5.5 Adaptive control + Algorithm 4 (reputation),
+%%            5.6 Dashboard, 5.7 State, 5.8 Packaging
+%% ============================================================
+
+\section{Technology Stack}
+
+The gateway is implemented primarily in Python. FastAPI provides the
+dashboard API and metrics route~\cite{fastapi}, asyncio supports
+non-blocking TCP handling, psutil supplies CPU and process metrics,
+prometheus-client exposes metrics, Argon2id provides the memory-hard
+challenge, and Chart.js renders live browser graphs. This stack was chosen
+because it is lightweight enough to iterate on quickly while still
+expressive enough to model a realistic PQC-facing gateway, which matters
+when the goal is to study DoS pressure rather than only cryptographic
+correctness.
+
+\begin{table}[htbp]
+\centering
+\caption{Technology stack decision table}
+\small
+\begin{tabular}{p{2.5cm} p{3.1cm} p{3.4cm} p{4.8cm}}
+\toprule
+\textbf{Technology} & \textbf{Role in project} & \textbf{Why selected} & \textbf{Why not primary alternatives} \\
+\midrule
+Python \cite{pythondocs} & Core implementation language & Fast development, rich networking and crypto ecosystem & C/C++ gives higher raw throughput but increases development and debugging overhead for this prototype timeline \\
+FastAPI \cite{fastapi} & Dashboard and metrics API service & Async friendly, concise API definitions, easy integration with existing Python runtime & Flask is simpler but less native for async-heavy flows; Django is heavier than needed for this gateway \\
+asyncio \cite{asyncio} & Concurrent TCP handling & Native event-loop model, avoids thread-per-connection overhead & Threaded model is simpler but scales less efficiently for many idle connections \\
+Argon2id \cite{argon2} & Memory-hard proof of work & Better memory hardness than simple hash puzzles, increases attacker resource cost & SHA-only puzzles are cheaper to parallelize and easier for GPU amortization \\
+psutil \cite{psutildocs} & CPU and process telemetry & Lightweight runtime metrics for feedback control & Manual OS parsing is less portable and less maintainable \\
+Prometheus client \cite{prometheus} & Metrics export & Standard scrape-based observability model and ecosystem compatibility & Custom metrics protocol adds avoidable tooling burden \\
+Redis backend \cite{redisdocs} & Shared state option for tokens and reputation & Low-latency key-value operations and straightforward distributed state path & SQL databases provide stronger relational semantics but higher latency for this hot-path use case \\
+Chart.js \cite{chartjs} & Browser visualization & Simple real-time charting with minimal frontend complexity & D3.js offers deep customization but requires more custom code for equivalent dashboard speed \\
+liboqs and oqs-provider \cite{liboqs,oqsprovider} & PQC algorithm integration reference ecosystem & Practical open tooling for PQC experiments and interoperability & Building custom PQC primitives would increase correctness and maintenance risk \\
+\bottomrule
+\end{tabular}
+\label{tab:tech-stack-decision}
+\end{table}
+
+\section{Configuration Layer}
+
+Runtime parameters are centralised in \texttt{gateway/config.py}. Those
+parameters include the listen host and port, backend host and port, token
+expiry, initial difficulty, Argon2id time and memory cost, backend timeout,
+resume-token TTL, and difficulty synchronisation interval. Keeping them in
+one place makes the gateway much easier to tune without modifying the core
+logic. During testing, that separation saved time because behaviour could be
+adjusted quickly while preserving the same core path that is evaluated
+against DoS risk in PQC systems.
+
+\section{Challenge Generation and Verification}
+
+The challenge path is implemented in \texttt{gateway/puzzle.py} and
+\texttt{gateway/pow.py}. The gateway issues a signed challenge to the client
+and later verifies the client's response by recomputing the digest and
+checking whether it satisfies the required difficulty threshold.
+
+The prototype uses Argon2id for memory-hard digest generation,
+HMAC-SHA3-256-based signing for challenge integrity, time-bucket binding for
+replay hardness, and support for current and previous signing keys during
+rotation windows. This combination balances practical implementation effort
+with a clear security story, and keeps the gateway focused on the exact
+pre-authentication cost asymmetry that creates DoS risk in PQC systems.
+
+\section{Connection Handling}
+
+The TCP handshake path is implemented in \texttt{gateway/proxy.py}.
+Algorithm~\ref{alg:proxy} describes the complete connection handling flow.
+
+\begin{algorithm}[htbp]
+\caption{TCP connection handling and admission proxy}
+\label{alg:proxy}
+\begin{algorithmic}[1]
+\Require inbound TCP connection from client $(ip, port)$
+\Ensure  connection forwarded to backend iff proof is valid and backend
+         is reachable; attacker connections dropped before backend contact
+
+\State Receive first bytes from client
+\If{bytes contain valid resume token $T$}
+  \If{$\mathrm{HMAC\_verify}(T)$ \textbf{and} $\mathrm{TTL}(T) > t_{\mathrm{now}}$
+      \textbf{and} $T \notin \mathrm{replay\_set}$}
+    \State $\mathrm{replay\_set} \gets \mathrm{replay\_set} \cup \{T\}$
+    \State \textbf{goto} \textsc{Forward}
+  \Else
+    \State Close connection \Comment{invalid or replayed token}
+    \State \textbf{return}
+  \EndIf
+\EndIf
+
+\Statex \textit{--- New connection: issue puzzle ---}
+\State $(\tau, d_{\mathrm{eff}}, \mathrm{TTL}) \gets
+       \textsc{MakeChallenge}(ip, port, t_{\mathrm{now}}, k)$
+  \Comment{Algorithm~\ref{alg:challenge}}
+\State \textbf{send} challenge to client
+\State $x \gets$ \textbf{receive}(client, timeout $= 30\,\text{s}$)
+\If{$x = \bot$}   \Comment{client timed out or disconnected}
+  \State Close connection; \textbf{return}
+\EndIf
+
+\State $\mathit{result} \gets
+       \textsc{VerifyProof}(\tau, x, d_{\mathrm{eff}}, t_{\mathrm{now}})$
+\If{$\mathit{result} = \mathrm{REJECT}$}
+  \State Increment rejection counter
+  \State Close connection; \textbf{return}
+\EndIf
+
+\Statex \textit{--- Proof valid: confirm backend then forward ---}
+\State $\mathit{backend} \gets \textsc{TryConnect}(\mathrm{backend\_host},
+       \mathrm{backend\_port}, \mathrm{timeout})$
+\If{$\mathit{backend} = \bot$}
+  \State \textbf{send} FAIL to client; Close connection; \textbf{return}
+\EndIf
+\State $T_{\mathrm{new}} \gets \textsc{IssueToken}(ip,\; \mathrm{TTL}=60\,\text{s})$
+\State \textbf{send} $(\mathrm{OK},\; T_{\mathrm{new}})$ to client
+
+\Statex \label{alg:proxy:fwd}\textsc{Forward:}
+\State Increment admission counter
+\State \textbf{pipe} client $\leftrightarrow$ backend
+       \Comment{bidirectional relay until either side closes}
+\end{algorithmic}
+\end{algorithm}
+
+After the recent stabilisation pass, the flow now issues a challenge,
+receives either a proof or a resume token, verifies the response, opens the
+backend connection with the configured timeout, sends success only after
+backend readiness, and then begins bi-directional forwarding. That ordering
+matters because a defence layer should not claim success until it has
+actually secured a path forward.
+
+\section{Adaptive Control Loop}
+
+The controller logic in \texttt{gateway/controller.py} samples CPU usage
+every 0.5 seconds and updates the difficulty using a PID-inspired control
+loop (Algorithm~\ref{alg:pid} in Chapter~4). The loop keeps a
+floating-point difficulty estimate internally and rounds it to the current
+integer challenge difficulty.
+
+Algorithm~\ref{alg:reputation} shows the complementary reputation update
+that adjusts per-client difficulty independently of the global PID output.
+
+\begin{algorithm}[htbp]
+\caption{IP reputation scorer}
+\label{alg:reputation}
+\begin{algorithmic}[1]
+\Require client $ip$; event $\in \{\mathrm{ADMIT}, \mathrm{REJECT}\}$;
+         LRU cache $\mathcal{S}$ mapping IP to score; decay rate
+         $\lambda_r = \ln2 / 600$
+\Ensure  updated score $s(ip)$ and effective difficulty $d_{\mathrm{eff}}$
+
+\Statex \textit{--- Score update on each connection outcome ---}
+\State $s \gets \mathcal{S}.\mathrm{get}(ip,\; \mathrm{default}\!=\!0)$
+\If{event $= \mathrm{ADMIT}$}
+  \State $s \gets \mathrm{clamp}(s + 1,\; {-4},\; {+4})$
+\ElsIf{event $= \mathrm{REJECT}$}
+  \State $s \gets \mathrm{clamp}(s - 2,\; {-4},\; {+4})$
+\EndIf
+\State $\mathcal{S}.\mathrm{set}(ip,\; s,\; t_{\mathrm{now}})$
+
+\Statex \textit{--- Exponential decay (background task, every 60\,s) ---}
+\For{\textbf{each} $(ip,\; s,\; t_{\mathrm{last}}) \in \mathcal{S}$}
+  \State $\mathrm{age} \gets t_{\mathrm{now}} - t_{\mathrm{last}}$
+  \State $s \gets s \cdot e^{-\lambda_r \cdot \mathrm{age}}$
+    \Comment{10-minute half-life}
+  \If{$|s| < 0.05$}
+    \State $\mathcal{S}.\mathrm{evict}(ip)$
+  \Else
+    \State $\mathcal{S}.\mathrm{set}(ip,\; s,\; t_{\mathrm{now}})$
+  \EndIf
+\EndFor
+
+\Statex \textit{--- Effective difficulty at challenge time ---}
+\State $s \gets \mathcal{S}.\mathrm{get}(ip,\; \mathrm{default}\!=\!0)$
+\State \Return $\mathrm{clamp}(d_{\mathrm{global}} - s,\;
+       d_{\min},\; d_{\max})$
+\end{algorithmic}
+\end{algorithm}
+
+The dashboard's CPU card is driven from the same runtime state that feeds
+the controller. This is useful during presentation because the visible
+metric and the control signal are the same source.
+
+\section{Dashboard}
+
+The dashboard implementation in \texttt{dashboard.html} provides a current
+difficulty display, a CPU load display, admitted and rejected counters, a
+real-time handshake throughput chart, a gateway enable or disable toggle,
+and an attack-rate slider for simulation experiments. The dashboard connects
+through a WebSocket route and receives JSON snapshots of the current state.
+
+\section{State and Tokens}
+
+The state-backend module supports per-client reputation scores, issuance and
+consumption of resume tokens, replay tracking primitives, and a local
+in-memory backend with Redis-oriented interfaces. This makes the prototype
+usable for simple single-instance experiments while still leaving room for
+future multi-instance extensions.
+
+\section{Project Packaging}
+
+For academic demonstration, the project includes \texttt{client.py} for a
+legitimate client path, \texttt{attacker.py} for invalid traffic generation,
+\texttt{demo\_orchestrator.sh} for automated scenario playback, and
+\texttt{demo\_dashboard\_live.sh} for keeping the dashboard live during a
+presentation. Packaging those scripts separately allowed the same gateway to
+be presented as both a testable engineering system and a visible
+demonstration of how pre-admission cost can reduce DoS pressure in PQC
+systems.

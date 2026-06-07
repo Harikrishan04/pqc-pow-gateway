@@ -1,0 +1,75 @@
+\section{Literature Motivation}
+The literature on PQC deployment repeatedly highlights an operational trade-off: stronger quantum resilience often comes with higher handshake cost, larger message sizes, and a broader attack surface for resource-exhaustion attacks \cite{fips203,nistir8309,reddy2026,ahmad2025,kim2025}. This survey connects three ideas that appear consistently across standards and deployment studies. ML-KEM handshakes are materially heavier than classical X25519 handshakes \cite{fips203,rfc7748}. Resource-exhaustion attacks can exploit pre-authentication cryptographic work \cite{rfc4987,hashcash}. Defence mechanisms must remain compatible with machine-to-machine and API-driven traffic, because a solution that blocks automation is not suitable for real service gateways \cite{manne2026,varanasi2025,muzenda2026,europol2026}.
+
+\begin{table}[htbp]
+\centering
+\caption{Literature review summary used in this project}
+\small
+\begin{tabular}{p{2.5cm} p{1cm} p{2cm} p{4.2cm} p{4.2cm}}
+\toprule
+\textbf{Author(s)} & \textbf{Year} & \textbf{Venue} & \textbf{Key finding} & \textbf{Relevance to this work} \\
+\midrule
+Varanasi (S. S. K.) & 2025 & TechRxiv & Kyber-based MQTT handshakes remain below 60 ms p95 while Classic-McEliece can exceed common latency budgets. & Highlights compute-exhaustion risk in constrained IoT and MQTT settings. \\
+Manne (V. T.) & 2026 & TechRxiv & PQC migration in payment gateways introduces non-trivial NTT computation and transaction latency. & Motivates a financial and service-gateway use case for pre-admission filtering. \\
+Reddy \& Tschofenig & 2026 & IETF Draft & Large PQC key shares can exceed the 1500-byte MTU, creating fragmentation and protocol stress. & Shows that PQC deployment affects not only CPU cost but also transport behaviour. \\
+Ahmad et al. & 2025 & PKI Consortium & Larger PQC keys can trigger protocol ossification and interoperability failures. & Supports the need for deployment-aware edge protection. \\
+Kim \& Seo & 2025 & ACM AsiaCCS & Embedded Kyber implementations show significant per-handshake computation compared with classical baselines. & Provides peer-reviewed evidence of increased PQC handshake cost. \\
+Muzenda \& Ndlovu & 2026 & J. Inf. Sys. & Systematic survey of PQC adoption in financial systems identifies latency and operational complexity as key concerns. & Reinforces the practical need for gateway-based mitigation in high-value systems. \\
+Europol & 2026 & EU Publication & PQC migration should be risk-based and supported by operational protections. & Supports the argument for layered defence around PQC services. \\
+\bottomrule
+\end{tabular}
+\label{tab:lit-review}
+\end{table}
+
+\section{Algorithm Comparison}
+The project focuses on the difference between a classical key exchange baseline and an ML-KEM-based post-quantum alternative. Table~\ref{tab:algo-comparison} summarises the dimensions most relevant to DoS resilience.
+
+\begin{table}[htbp]
+\centering
+\caption{Algorithm comparison: X25519 vs ML-KEM-768}
+\small
+\begin{tabular}{p{3.1cm} p{4.6cm} p{4.8cm}}
+\toprule
+\textbf{Property} & \textbf{X25519 (classical)} & \textbf{ML-KEM-768 (Kyber)} \\
+\midrule
+Security basis & Elliptic curve Diffie-Hellman & Module learning with errors \\
+Quantum resistance & Broken by Shor's algorithm & No known quantum attack \\
+Public key size & 32 bytes & 1,184 bytes \\
+Ciphertext size & 32 bytes & 1,088 bytes \\
+Typical LAN handshake latency & \textasciitilde 1--2 ms & \textasciitilde 20--60 ms (p95 in reported studies) \\
+Approximate throughput/core & \textasciitilde 500+ handshakes/s & \textasciitilde 10 handshakes/s (project benchmark model) \\
+MTU fragmentation risk & Low & High \\
+Need for NTT computation & No & Yes \\
+DoS attack surface & Lower cost per connection & Higher cost per connection \\
+Standardisation status & Not PQC standard & NIST FIPS 203 \\
+\bottomrule
+\end{tabular}
+\label{tab:algo-comparison}
+\end{table}
+
+\section{Defence Mechanism Comparison}
+Existing network defences often work well for volumetric or identity-based abuse, but they are weaker when the attacker can distribute connections and still force expensive compute on the service. Table~\ref{tab:defence-comparison} compares several defence families with the proposed PoW gateway.
+
+\begin{table}[htbp]
+\centering
+\caption{Defence mechanism comparison against PQC compute-flood}
+\small
+\begin{tabular}{p{3.2cm} p{1.8cm} p{1.8cm} p{1.8cm} p{5.0cm}}
+\toprule
+\textbf{Mechanism} & \textbf{Botnet resistant} & \textbf{NTT-cost aware} & \textbf{M2M compatible} & \textbf{Failure mode vs PQC flood} \\
+\midrule
+Firewall / ACL & No & No & Yes & Valid-source traffic still triggers backend compute. \\
+Rate limiting (per IP) & No & No & Yes & Distributed botnets evade single-IP thresholds. \\
+IP blacklisting & No & No & Yes & New or rotating botnet IPs continue to pass. \\
+CAPTCHA / challenge pages & Partial & No & No & Incompatible with APIs, services, and machine clients. \\
+Cloud scrubbing & Partial & No & Yes & Filters volume better than compute-aware abuse. \\
+Adaptive rate limiting & No & No & Yes & Counts connections rather than compute cost. \\
+\rowcolor[HTML]{E2F0D9}
+PQC-aware PoW gateway (proposed) & Yes & Yes & Yes & Client cost is imposed before expensive backend work begins. \\
+\bottomrule
+\end{tabular}
+\label{tab:defence-comparison}
+\end{table}
+
+\section{Implication for This Project}
+The literature and comparison tables justify the design direction of this work. The key insight is simple but decisive: a PQC service should not expose the full cost of a handshake to every unauthenticated connection. A PoW gateway sits close to the protocol, remains compatible with machine clients, and responds to compute cost rather than only to request count. A user-interactive challenge would break automated clients, while pure rate-limiting still lets expensive work accumulate behind the threshold. That reasoning ties the survey directly to the broader claim of the report, namely that DoS protection in PQC systems must be compute-aware rather than merely connection-aware \cite{varanasi2025,manne2026,reddy2026,ahmad2025,europol2026}.

@@ -1,0 +1,231 @@
+%% ============================================================
+%% CHAPTER 3 — REQUIREMENT ENGINEERING
+%% Edit this file to change Chapter 3 only.
+%% Sections: 3.1 Overview, 3.2 FR table, 3.3 NFR table,
+%%            3.4 Use case diagram, 3.5 UC descriptions,
+%%            3.6 Actors, 3.7 Assumptions, 3.8 Constraints
+%% ============================================================
+
+\section{Requirement Overview}
+
+The project was approached as a gateway engineering problem. The system must
+admit legitimate clients, reject invalid traffic, and expose its behaviour
+clearly enough for debugging, monitoring, and academic evaluation. Requirements
+were elicited from three perspectives: the security objective (deny cheap
+connection floods before expensive PQC handshakes begin), the usability
+objective (keep legitimate clients unaffected at baseline load), and the
+observability objective (make gateway behaviour measurable and auditable).
+
+\section{External Interface Requirements}
+
+The gateway exposes the following external interfaces:
+\begin{itemize}
+\item \textbf{Client TCP handshake interface:} Receives incoming client
+connections and returns a puzzle challenge, token response, or rejection
+message based on admission state.
+\item \textbf{Backend forwarding interface:} Proxies validated client traffic
+to the backend only after backend reachability confirmation.
+\item \textbf{Monitoring interface:} Exposes a Prometheus-compatible
+\texttt{/metrics} endpoint for machine-readable runtime telemetry.
+\item \textbf{Operator dashboard interface:} Exposes HTTP and WebSocket
+channels for real-time visual state updates.
+\end{itemize}
+
+All interfaces follow the protocol order defined in the design chapter:
+\begin{itemize}
+\item challenge before admission,
+\item admission before forwarding,
+\item continuous telemetry updates during the session lifecycle.
+\end{itemize}
+
+%% ── 3.2  FUNCTIONAL REQUIREMENTS ─────────────────────────────────────────
+\section{Functional Requirements}
+
+Table~\ref{tab:functional-req} lists the functional requirements.
+Each requirement is assigned a unique identifier and a MoSCoW priority.
+\clearpage
+
+\begin{table}[htbp]
+\centering
+\caption{Functional requirements}
+\label{tab:functional-req}
+\begin{tabular}{|l|p{8.0cm}|l|}
+\hline
+\textbf{ID} & \textbf{Requirement} & \textbf{Priority} \\
+\hline
+FR-01 & Accept inbound TCP connections and issue a signed Argon2id challenge
+        before forwarding any traffic to the backend. & Must \\
+\hline
+FR-02 & Generate a challenge carrying a token, expiry timestamp, difficulty
+        value, and time bucket. & Must \\
+\hline
+FR-03 & Verify client proof-of-work responses using Argon2id; reject invalid
+        or expired solutions. & Must \\
+\hline
+FR-04 & Forward admitted traffic to the backend only after proof verification
+        succeeds and backend reachability is confirmed. & Must \\
+\hline
+FR-05 & Issue a short-lived HMAC-signed allow-token to each admitted client;
+        subsequent connections presenting a valid token bypass the puzzle. & Must \\
+\hline
+FR-06 & Expose a live web dashboard showing current difficulty, CPU load,
+        and admitted / rejected traffic counters. & Must \\
+\hline
+FR-07 & Expose a Prometheus-compatible \texttt{/metrics} endpoint for
+        machine-readable observability. & Should \\
+\hline
+FR-08 & Maintain a per-client IP reputation score and adjust effective puzzle
+        difficulty accordingly. & Should \\
+\hline
+FR-09 & Sample CPU usage every 0.5 seconds and update challenge difficulty
+        using a PID-inspired control loop. & Should \\
+\hline
+FR-10 & Support a gateway enable / disable toggle for controlled experimental
+        comparisons. & Should \\
+\hline
+FR-11 & Allow all runtime parameters (ports, difficulty, token TTL, Argon2id
+        cost) to be set in a single configuration file. & Could \\
+\hline
+FR-12 & Log structured admission and rejection events for post-experiment
+        analysis. & Could \\
+\hline
+\end{tabular}
+\end{table}
+
+%% ── 3.3  NON-FUNCTIONAL REQUIREMENTS ─────────────────────────────────────
+\section{Non-Functional Requirements}
+
+Table~\ref{tab:nonfunctional-req} lists the non-functional requirements that
+shaped key design choices.
+
+\begin{table}[htbp]
+\centering
+\caption{Non-functional requirements}
+\label{tab:nonfunctional-req}
+\begin{tabular}{|l|p{5.4cm}|p{3.8cm}|}
+\hline
+\textbf{ID} & \textbf{Requirement} & \textbf{Acceptance criterion} \\
+\hline
+NFR-01 & \textbf{Security} --- the proof-of-work puzzle must be memory-hard
+         so that GPU parallelism provides no decisive advantage. &
+         Argon2id $\geq\!64\,\text{MB}$ per evaluation. \\
+\hline
+NFR-02 & \textbf{Fairness} --- legitimate clients must experience acceptable
+         latency at baseline difficulty. &
+         Handshake $<\!150\,\text{ms}$ at $d\!=\!4$ bits. \\
+\hline
+NFR-03 & \textbf{Effectiveness} --- the gateway must reject the large majority
+         of invalid proof attempts. &
+         Rejection rate $>\!98\%$ in live demo. \\
+\hline
+NFR-04 & \textbf{Performance} --- the gateway must not bottleneck legitimate
+         traffic under normal conditions. &
+         Gateway CPU overhead $<\!10\%$ at baseline. \\
+\hline
+NFR-05 & \textbf{Observability} --- operators must inspect gateway state in
+         real time through a browser UI and a metrics endpoint. &
+         Both endpoints respond $<\!200\,\text{ms}$. \\
+\hline
+NFR-06 & \textbf{Configurability} --- all tuning parameters adjustable at
+         deployment time without source-code changes. &
+         Single \texttt{config.py} controls all parameters. \\
+\hline
+NFR-07 & \textbf{Maintainability} --- the codebase must be modular so each
+         subsystem can be modified and tested independently. &
+         Each subsystem in its own module; tests pass per module. \\
+\hline
+NFR-08 & \textbf{Demonstrability} --- the prototype must support live
+         academic evaluation with scripted scenarios. &
+         Orchestrator runs end-to-end without manual steps. \\
+\hline
+\end{tabular}
+\end{table}
+
+%% ── 3.4  USE CASE DIAGRAM ─────────────────────────────────────────────────
+\section{Use Case Diagram}
+
+Figure~\ref{fig:usecase} shows the UML use case diagram for the gateway
+system. Four actors interact with the system: a \textit{Legitimate Client}
+that solves puzzles and reuses tokens, an \textit{Attacker} that submits
+invalid or replayed proofs, the \textit{Backend Service} that receives only
+admitted connections, and an \textit{Admin\,/\,Evaluator} who observes
+gateway state through the dashboard and metrics endpoint.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\linewidth]{assets/fig_usecase.png}
+  \caption{UML use case diagram for the PQC-aware PoW gateway.
+           Dashed arrows denote $\langle\langle$include$\rangle\rangle$
+           relationships.}
+  \label{fig:usecase}
+\end{figure}
+
+%% ── 3.5  USE CASE DESCRIPTIONS ───────────────────────────────────────────
+\section{Use Case Descriptions}
+
+\subsection*{UC-1: Issue Puzzle Challenge}
+\textbf{Actors:} Legitimate Client, Attacker.
+\textbf{Precondition:} Client opens a TCP connection to the gateway.
+\textbf{Main flow:} Gateway generates a challenge token bound to the client IP,
+current time bucket, and difficulty; returns the signed challenge with a
+30-second TTL.
+\textbf{Postcondition:} Client holds a valid challenge and begins puzzle solving.
+
+\subsection*{UC-2: Verify Proof of Work}
+\textbf{Actors:} Legitimate Client, Attacker.
+\textbf{Precondition:} Client has received a challenge (UC-1).
+\textbf{Main flow:} Gateway computes Argon2id on the returned nonce, checks
+the result against the difficulty target, and confirms the token has not
+expired. Invalid or expired proofs are dropped immediately.
+\textbf{Postcondition:} Connection is admitted or rejected.
+
+\subsection*{UC-3: Issue Allow-Token}
+\textbf{Actors:} Legitimate Client, Backend Service.
+\textbf{Precondition:} Proof verified (UC-2); backend is reachable.
+\textbf{Main flow:} Gateway issues an HMAC-signed allow-token with a
+60-second TTL and forwards the connection to the backend.
+\textbf{Postcondition:} Client holds a token for session resumption.
+
+\subsection*{UC-4: Session Resumption}
+\textbf{Actors:} Legitimate Client, Backend Service.
+\textbf{Precondition:} Client holds a valid unexpired allow-token.
+\textbf{Main flow:} Gateway validates the token and forwards the connection
+without issuing a new puzzle.
+\textbf{Postcondition:} Connection forwarded in under 20\,ms.
+
+\subsection*{UC-5: Adapt Difficulty (PID)}
+\textbf{Actors:} Admin\,/\,Evaluator (indirectly, via runtime conditions).
+\textbf{Precondition:} Gateway is running; CPU usage is being sampled.
+\textbf{Main flow:} Controller samples CPU every 0.5\,s, computes the PID
+output, clamps the result to the allowed difficulty range, and writes the
+new value to shared state.
+\textbf{Postcondition:} Next challenge is issued at the updated difficulty.
+
+\subsection*{UC-6: View Metrics Dashboard}
+\textbf{Actors:} Admin\,/\,Evaluator.
+\textbf{Precondition:} Gateway is running; browser or monitoring system connected.
+\textbf{Main flow:} Admin opens the dashboard URL or scrapes \texttt{/metrics};
+receives current difficulty, CPU load, admitted count, rejected count, and
+real-time throughput chart.
+\textbf{Postcondition:} Operator has a live view of gateway health.
+
+%% ── 3.6  ASSUMPTIONS ──────────────────────────────────────────────────────
+\section{Assumptions}
+
+The report and current implementation assume Python~3.12 or compatible
+runtime support, a Linux development environment, and the availability of
+local TCP ports for the gateway, dashboard, and backend. They also assume
+that the backend service is more expensive to reach than the gateway
+challenge path and that the current setting is a small-scale academic
+environment rather than a full production cluster.
+
+%% ── 3.7  CONSTRAINTS ─────────────────────────────────────────────────────
+\section{Constraints}
+
+The prototype was developed under real time and environment constraints.
+Large-scale attack benchmarking in the live demo environment remains limited,
+the safest demonstration path uses a lightweight dummy backend, and some
+future work is still needed for shutdown hardening and deeper backend
+telemetry. These boundaries are preserved in the report rather than hidden,
+because a careful academic report should distinguish what has been verified
+directly from what still belongs to future work.

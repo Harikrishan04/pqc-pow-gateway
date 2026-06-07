@@ -1,0 +1,13 @@
+\section{Conclusion}
+This report presented the design and implementation of a PQC-aware proof-of-work gateway intended to protect ML-KEM-capable services from connection-flood and compute-exhaustion attacks. The gateway introduces a memory-hard challenge before backend forwarding, adapts challenge difficulty according to runtime pressure, and exposes its behaviour through a live dashboard and metrics endpoint.
+
+The completed prototype shows that the design is practical for academic demonstration and systems evaluation. Legitimate traffic can be admitted through the protected path, invalid traffic can be rejected at the edge, and the runtime state is observable enough to explain and validate system behaviour in front of an evaluator. The project also demonstrates that a gateway-centric control strategy is more suitable than simple rate-limiting when the protected operation is expensive and machine-to-machine compatibility is important.
+
+\section{Limitations}
+The current work still has important limitations. The safest live demonstration path uses a lightweight dummy backend rather than the full PQC backend, and the dashboard CPU metric reflects gateway host activity rather than a dedicated backend-only PQC cost metric. Additional hardening is still desirable for graceful shutdown and richer backend latency tracking, while large-scale multi-instance benchmarking remains future work. I have kept these limitations explicit because the report argues for a realistic understanding of DoS risk in PQC systems, not for an overstated claim of completeness.
+
+\section{Future Work}
+The next stage of the project should integrate and validate full Redis-backed shared state in a multi-instance setup, run larger benchmark campaigns against a full PQC backend path, improve circuit-breaker metrics and backend-latency instrumentation, package the system for repeatable deployment with research-grade benchmark capture, and extend the report with full-scale comparative measurements on controlled hardware. Each of these tasks follows naturally from the prototype that now exists. Together, they would move the project from demonstration-ready engineering toward a more complete experimental study of DoS resilience in PQC systems.
+
+\section{Final Remark}
+The project should be described as a \textbf{working prototype} rather than a finished production defence stack. Within that scope, it successfully demonstrates a meaningful and timely idea: using a PQC-aware proof-of-work gateway to reduce the pre-authentication compute exposure of post-quantum network services.

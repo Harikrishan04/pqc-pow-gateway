@@ -1,0 +1,17 @@
+uvicorn
+fastapi
+pydantic-settings
+structlog
+pyyaml
+psutil
+websockets
+prometheus-client
+pytest
+pytest-asyncio
+argon2-cffi
+pybloom_live
+locust
+requests
+matplotlib
+numpy
+redis

@@ -1,0 +1,29 @@
+\section{Background}
+Post-quantum cryptography (PQC) is being deployed to defend key establishment and digital signatures against future quantum adversaries. In the key-establishment setting, NIST standardised ML-KEM as a practical lattice-based replacement for classical elliptic-curve key exchange, alongside companion signature standards \cite{fips203,fips204,fips205}. While PQC improves long-term cryptographic security, it introduces larger public keys, larger ciphertexts, and more expensive per-connection computation compared with classical key exchange \cite{nistir8309}.
+
+This shift matters for denial-of-service (DoS) defence. In a traditional transport stack, a large number of connection attempts can already create operational stress. In a PQC-enabled stack, the cost per connection is higher, so a malicious client can attempt to amplify the impact of the attack by repeatedly triggering expensive key-establishment work. The main concern is not that the algorithm is broken, but that the system must spend too much compute before it can distinguish useful clients from abusive traffic \cite{rfc4987,rfc8446,rfc9000}.
+
+Recent migration studies further reinforce this concern in practical domains. Varanasi reports stress-related handshake bottlenecks in PQC-secured IoT messaging deployments, while Manne reports latency and compute pressure during PQC migration for payment gateways \cite{varanasi2025,manne2026}. These observations support the need for pre-admission protection in any service where handshake cost is high and traffic volume can be adversarial.
+
+\section{Problem Statement}
+The project addresses the following problem:
+
+\begin{quote}
+\textit{How can a gateway protect a PQC-enabled backend from handshake-flood and compute-exhaustion attacks by imposing cost on the client before the backend performs expensive post-quantum work?}
+\end{quote}
+
+The central idea is to introduce a proof-of-work (PoW) gate before backend forwarding. Rather than allowing every inbound connection to reach the expensive backend path, the gateway first issues a challenge. Only clients that return a valid proof are admitted. This shifts computational burden away from the protected service and toward the connection initiator.
+
+\section{Objectives}
+This project pursues six connected objectives. The first is to design a front-end gateway that protects a PQC-capable backend against connection-flood attacks. The second is to implement a memory-hard proof-of-work challenge using Argon2id. A third goal is to vary puzzle difficulty adaptively according to runtime conditions rather than fixing it at a single level. I also wanted the gateway to remain observable during experiments, so the design exposes state through a live dashboard and a metrics endpoint. Support for client resumption through admission tokens was included to reduce friction for valid users while preserving replay resistance. Finally, I validated the gateway with both legitimate-client and attacker simulations so that the design could be discussed as a real running prototype rather than as a purely theoretical defence for DoS risk in PQC systems.
+
+\section{Scope of the Work}
+The project is implemented as a live software prototype. In practical terms, that scope covers an asynchronous TCP gateway, challenge generation and verification logic, adaptive difficulty control, a metrics and dashboard layer, a local state backend with optional Redis-oriented abstractions, and scripts for client and attacker traffic generation. I kept the scope intentionally focused on the admission barrier and its observability because those parts let me study the system under realistic connection pressure without pretending that every operational concern had already been solved. The project does \textbf{not} claim full production readiness, and some hardening still remains around richer backend telemetry, shutdown behaviour, and large-scale multi-instance validation, which reinforces the broader argument that operational resilience is central to DoS risk in PQC systems.
+
+\section{Contributions}
+The main contribution of this work is a working PQC-aware PoW gateway architecture that can be run, observed, and discussed as a concrete system. Alongside that core design, the project contributes an Argon2id-based admission barrier for expensive handshake paths, an adaptive control loop that updates difficulty dynamically, a browser dashboard for live inspection of admitted and rejected traffic, and a demonstration workflow suitable for academic presentation and evaluation.
+
+This contribution differs from much existing work in two practical ways. First, many comparative studies stop at protocol-level performance reporting, while this project implements an executable control point that changes admission behavior before backend handshake work begins. Second, common network defenses such as static rate limits and IP filters are not explicitly tied to post-quantum handshake cost, whereas this design links client cost, CPU feedback, and forwarding order in one deployable gateway path.
+
+\section{Organisation of the Report}
+The remainder of the report is organised as follows. Chapter 2 presents the literature survey and comparative context. Chapter 3 records the system requirements. Chapter 4 explains the system design and data flow. Chapter 5 describes implementation details. Chapter 6 reports observations, graphs, and validation results. Chapter 7 concludes the report with limitations and future work.
