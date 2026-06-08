@@ -1,3 +1,7 @@
+
+
+
+
 # PQC-Aware Proof-of-Work Gateway
 
 ![Python Version](https://img.shields.io/badge/python-3.12%2B-blue)
@@ -75,7 +79,9 @@ python3 gateway.py
 
 ## 📊 Real-Time Dashboard
 
-The gateway includes a built-in FastAPI dashboard for monitoring traffic and adjusting the simulated attack rate. 
+The gateway includes a built-in FastAPI dashboard for monitoring traffic and adjusting the simulated attack rate.
+
+https://github.com/user-attachments/assets/f5ea6801-523d-49bf-95fb-c491c53627a1
 
 Navigate to `http://localhost:8001/` in your browser.
 
